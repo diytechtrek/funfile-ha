@@ -21,6 +21,7 @@ from .api import (
     FunFileAuthError,
     FunFileClient,
     FunFileError,
+    clean_list_entries,
     detect_public_ip,
     parse_public_ips,
 )
@@ -40,8 +41,10 @@ from .const import (
     EVENT_IP_UPDATED,
     IPV4_SERVICES,
     IPV6_SERVICES,
+    MAX_BACKOFF_MINUTES,
     MAX_IPS_FROM_ENTITY,
     MODE_REPLACE,
+    RETRY_HOLD_MINUTES,
     SOURCE_ENTITY,
 )
 
@@ -49,6 +52,19 @@ _LOGGER = logging.getLogger(__name__)
 STORAGE_VERSION = 1
 
 type FunFileConfigEntry = ConfigEntry[FunFileCoordinator]
+
+
+def _parse_time(value: object) -> datetime | None:
+    """Parse a stored timestamp; anything unreadable counts as none."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = dt_util.parse_datetime(value)
+    except ValueError:
+        return None
+    if parsed is None or parsed.tzinfo is None:
+        return None
+    return parsed
 
 
 @dataclass
@@ -74,13 +90,15 @@ class FunFileCoordinator(DataUpdateCoordinator[FunFileData]):
 
     def __init__(self, hass: HomeAssistant, entry: FunFileConfigEntry) -> None:
         self.options = {**DEFAULT_OPTIONS, **entry.options}
+        self._base_interval = timedelta(minutes=int(self.options[CONF_CHECK_INTERVAL]))
         super().__init__(
             hass,
             _LOGGER,
             config_entry=entry,
             name=DOMAIN,
-            update_interval=timedelta(minutes=int(self.options[CONF_CHECK_INTERVAL])),
+            update_interval=self._base_interval,
         )
+        self._failures = 0
         self.client = FunFileClient(
             async_get_clientsession(hass),
             entry.data[CONF_API_KEY],
@@ -99,15 +117,22 @@ class FunFileCoordinator(DataUpdateCoordinator[FunFileData]):
 
     # ---- setup ----
     async def _async_setup(self) -> None:
-        stored = await self._store.async_load() or {}
-        self._managed_ips = list(stored.get("managed_ips", []))
-        if stored.get("last_change"):
-            self._last_change = dt_util.parse_datetime(stored["last_change"])
+        stored = await self._store.async_load()
+        if not isinstance(stored, dict):
+            stored = {}
+        # The stored file is checked like any other input: only public IPs are
+        # trusted, so an edited or damaged file cannot steer what is sent to FunFile.
+        managed = stored.get("managed_ips")
+        self._managed_ips, rejected = parse_public_ips(
+            managed if isinstance(managed, list) else []
+        )
+        if rejected:
+            _LOGGER.warning("Ignoring invalid stored IPs: %s", clean_list_entries(rejected))
+        self._last_change = _parse_time(stored.get("last_change"))
         # The last list read from FunFile, so a restart need not read it again.
-        if stored.get("seedbox_ips") is not None:
-            self._seedbox_ips = list(stored["seedbox_ips"])
-            if stored.get("listed_at"):
-                self._listed_at = dt_util.parse_datetime(stored["listed_at"])
+        if isinstance(stored.get("seedbox_ips"), list):
+            self._seedbox_ips = clean_list_entries(stored["seedbox_ips"])
+            self._listed_at = _parse_time(stored.get("listed_at"))
 
         entity_id = self.options.get(CONF_IP_ENTITY)
         if self.options[CONF_IP_SOURCE] == SOURCE_ENTITY and entity_id:
@@ -227,7 +252,19 @@ class FunFileCoordinator(DataUpdateCoordinator[FunFileData]):
                 if self.options[CONF_AUTO_UPDATE]:
                     changed = set(ips) != set(self._managed_ips)
                     missing = [ip for ip in ips if ip not in (self._seedbox_ips or [])]
-                    if changed or missing:
+                    if not changed and missing and self._in_retry_hold():
+                        # We pushed this IP recently and FunFile still does not list
+                        # it (for example the list is full). Pushing again on every
+                        # check would send FunFile a steady stream of requests.
+                        _LOGGER.warning(
+                            "FunFile does not list %s although it was sent at %s; "
+                            "not retrying for %s minutes. Use \"Update IP now\" to "
+                            "retry sooner",
+                            ", ".join(missing),
+                            self._last_change,
+                            RETRY_HOLD_MINUTES,
+                        )
+                    elif changed or missing:
                         _LOGGER.info(
                             "Public IP %s needs updating on FunFile (managed: %s)",
                             ", ".join(ips),
@@ -237,8 +274,35 @@ class FunFileCoordinator(DataUpdateCoordinator[FunFileData]):
             except FunFileAuthError as err:
                 raise ConfigEntryAuthFailed(str(err)) from err
             except FunFileError as err:
+                self._back_off()
                 raise UpdateFailed(str(err)) from err
+            self._reset_backoff()
             return self._snapshot()
+
+    def _in_retry_hold(self) -> bool:
+        """True if the integration itself pushed to FunFile within the retry hold."""
+        if self._last_change is None:
+            return False
+        return dt_util.utcnow() - self._last_change < timedelta(minutes=RETRY_HOLD_MINUTES)
+
+    def _back_off(self) -> None:
+        """Double the wait after each consecutive FunFile error, up to the cap."""
+        self._failures += 1
+        cap = max(self._base_interval, timedelta(minutes=MAX_BACKOFF_MINUTES))
+        # Bound the exponent so a long outage cannot overflow the multiplication.
+        wait = min(self._base_interval * 2 ** min(self._failures, 16), cap)
+        self.update_interval = wait
+        _LOGGER.warning(
+            "FunFile request failed %s time(s) in a row; next check in %s",
+            self._failures,
+            wait,
+        )
+
+    def _reset_backoff(self) -> None:
+        if self._failures:
+            _LOGGER.info("FunFile reachable again; back to checking every %s", self._base_interval)
+        self._failures = 0
+        self.update_interval = self._base_interval
 
     # ---- called by the button and actions ----
     async def async_push_now(self) -> None:

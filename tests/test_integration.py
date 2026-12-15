@@ -251,3 +251,95 @@ async def test_refresh_list_bad_credentials(hass: HomeAssistant, funfile) -> Non
         await hass.services.async_call(DOMAIN, "refresh_list", {}, blocking=True)
     await hass.async_block_till_done()
     assert [f["context"]["source"] for f in hass.config_entries.flow.async_progress()] == ["reauth"]
+
+
+async def test_refused_ip_is_not_retried_every_check(
+    hass: HomeAssistant, funfile, freezer, caplog
+) -> None:
+    # FunFile accepts the request but keeps the list as it is, e.g. because it is full.
+    funfile.refuse_add = True
+    await setup_entry(hass)
+    assert funfile.posts == [("add", ["81.2.69.10"])]
+    assert "81.2.69.10" not in funfile.ips
+
+    # Within the hour after our own push: no read, add and read on every check.
+    reads = funfile_reads(funfile)
+    for _ in range(5):  # 50 minutes of checks
+        freezer.tick(timedelta(minutes=10))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    assert len(funfile.posts) == 1
+    assert funfile_reads(funfile) == reads
+    assert "not retrying" in caplog.text
+
+    # Once the hold is over it tries once more, then holds again.
+    freezer.tick(timedelta(minutes=10))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert len(funfile.posts) == 2
+    for _ in range(5):
+        freezer.tick(timedelta(minutes=10))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    assert len(funfile.posts) == 2
+
+    # The button always retries straight away.
+    funfile.refuse_add = False
+    await hass.services.async_call(
+        "button", "press", {"entity_id": "button.funfile_update_ip_now"}, blocking=True
+    )
+    assert "81.2.69.10" in funfile.ips
+    assert len(funfile.posts) == 3
+
+
+async def test_changed_ip_is_pushed_despite_hold(hass: HomeAssistant, funfile, freezer) -> None:
+    await setup_entry(hass)
+    funfile.public_ip = "81.2.69.20"
+    freezer.tick(timedelta(minutes=10))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert "81.2.69.20" in funfile.ips
+
+
+async def test_backs_off_while_funfile_fails(hass: HomeAssistant, funfile, freezer) -> None:
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    assert coordinator.update_interval == timedelta(minutes=10)
+
+    # FunFile is down while the IP changes, so every check needs FunFile.
+    funfile.status = 500
+    funfile.public_ip = "81.2.69.20"
+    reads = funfile_reads(funfile)
+    for n, expected in enumerate((20, 40, 60, 60, 60), start=1):
+        freezer.tick(coordinator.update_interval)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+        assert coordinator.update_interval == timedelta(minutes=expected)
+        assert funfile_reads(funfile) == reads + n
+
+    # Nothing is sent before the longer wait is over.
+    freezer.tick(timedelta(minutes=30))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert funfile_reads(funfile) == reads + 5
+
+    # FunFile is back: the IP is pushed and the normal interval returns.
+    funfile.status = 200
+    freezer.tick(timedelta(minutes=31))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert "81.2.69.20" in funfile.ips
+    assert coordinator.update_interval == timedelta(minutes=10)
+
+
+async def test_backoff_never_shortens_a_long_interval(
+    hass: HomeAssistant, funfile, freezer
+) -> None:
+    entry = await setup_entry(hass, check_interval=120)
+    coordinator = entry.runtime_data
+    funfile.status = 500
+    funfile.public_ip = "81.2.69.20"
+    freezer.tick(timedelta(minutes=121))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert coordinator.update_interval == timedelta(minutes=120)

@@ -53,6 +53,11 @@ MAX_IPS_PER_ACTION = 20     # IPs accepted by one add/remove/replace action
 MAX_IPS_FROM_ENTITY = 4     # IPs taken from the IP entity's state
 RATE_LIMIT_REQUESTS = 20    # FunFile requests allowed ...
 RATE_LIMIT_WINDOW = 60      # ... per this many seconds
+# If the IP is still missing from the list after we pushed it (FunFile kept
+# refusing it, e.g. because the list is full), wait this long before trying again.
+RETRY_HOLD_MINUTES = 60
+# After consecutive FunFile errors the check interval doubles up to this many minutes.
+MAX_BACKOFF_MINUTES = 60
 
 # How often (hours) to re-read the list from FunFile while the IP stays the same,
 # so edits made on the website are noticed. "0" means never.

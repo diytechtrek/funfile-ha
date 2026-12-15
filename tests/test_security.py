@@ -89,3 +89,79 @@ async def test_redirects_are_not_followed(hass: HomeAssistant, funfile, aioclien
     entry = await setup_entry(hass, expect_ok=False)
     assert entry.state is ConfigEntryState.SETUP_RETRY
     assert not any("evil.example" in str(call[1]) for call in aioclient_mock.mock_calls)
+
+
+async def test_stored_ips_are_validated(hass: HomeAssistant, funfile, hass_storage) -> None:
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.funfile.const import DEFAULT_OPTIONS
+
+    from .test_integration import DATA
+
+    entry = MockConfigEntry(
+        domain=DOMAIN, unique_id="key123", data=DATA, options=DEFAULT_OPTIONS,
+        entry_id="stored",
+    )
+    hass_storage[f"{DOMAIN}.stored"] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": f"{DOMAIN}.stored",
+        "data": {
+            # Private, malformed and non-string values must not be trusted.
+            "managed_ips": ["10.0.0.1", "81.2.69.10\n", "not-an-ip", {"x": 1}],
+            "last_change": "garbage",
+            "seedbox_ips": ["81.2.69.10", "94.142.241.7\x1b[31m\nforged log line", "\u202e"],
+            "listed_at": dt_util.utcnow().isoformat(),
+        },
+    }
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    assert coordinator.data.managed_ips == ["81.2.69.10"]
+    assert coordinator.data.seedbox_ips == ["81.2.69.10", "94.142.241.7[31mforged log line"]
+    assert coordinator.data.last_change is None
+
+
+async def test_stored_data_of_wrong_shape_is_ignored(
+    hass: HomeAssistant, funfile, hass_storage
+) -> None:
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.funfile.const import DEFAULT_OPTIONS
+
+    from .test_integration import DATA
+
+    entry = MockConfigEntry(
+        domain=DOMAIN, unique_id="key123", data=DATA, options=DEFAULT_OPTIONS,
+        entry_id="stored",
+    )
+    hass_storage[f"{DOMAIN}.stored"] = {
+        "version": 1, "minor_version": 1, "key": f"{DOMAIN}.stored",
+        "data": {"managed_ips": "81.2.69.10", "seedbox_ips": "oops", "last_change": 5},
+    }
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    # Nothing usable was stored, so the list is read and the IP added as on a first run.
+    assert "81.2.69.10" in funfile.ips
+
+
+def test_list_entries_are_cleaned() -> None:
+    from custom_components.funfile.api import clean_list_entries
+
+    assert clean_list_entries(
+        ["81.2.69.10", " 81.2.69.11\r\n", "a\x00b\x07c", "\u202e\u200b", "x" * 100, 42, ""]
+    ) == ["81.2.69.10", "81.2.69.11", "abc", "x" * 64, "42"]
+
+
+async def test_control_characters_stripped_from_funfile_list(
+    hass: HomeAssistant, funfile
+) -> None:
+    funfile.ips = ["94.142.241.7\x1b[2J\nINFO fake entry", "\u202e01.96.2.18"]
+    entry = await setup_entry(hass)
+    seedbox = entry.runtime_data.data.seedbox_ips
+    assert "94.142.241.7[2JINFO fake entry" in seedbox
+    assert "01.96.2.18" in seedbox
+    assert all(ch.isprintable() for ip in seedbox for ch in ip)
