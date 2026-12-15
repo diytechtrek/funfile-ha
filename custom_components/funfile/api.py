@@ -13,6 +13,7 @@ import json
 import logging
 import re
 import time
+import unicodedata
 from urllib.parse import urlparse
 
 import aiohttp
@@ -74,6 +75,26 @@ def parse_public_ips(value: str | list[str] | None) -> tuple[list[str], list[str
         if ip not in valid:
             valid.append(ip)
     return valid, rejected
+
+
+MAX_ENTRY_LENGTH = 64
+
+
+def clean_list_entries(entries: list) -> list[str]:
+    """Make seedbox list entries safe to log and show.
+
+    Removes control and format characters (newlines, escape codes, bidi overrides)
+    so a list entry cannot forge log lines or disguise itself, caps the length and
+    drops entries left empty.
+    """
+    cleaned: list[str] = []
+    for entry in entries:
+        text = "".join(
+            ch for ch in str(entry) if not unicodedata.category(ch).startswith("C")
+        ).strip()[:MAX_ENTRY_LENGTH]
+        if text:
+            cleaned.append(text)
+    return cleaned
 
 
 async def _lookup(session: aiohttp.ClientSession, url: str, version: int) -> str | None:
@@ -203,7 +224,7 @@ class FunFileClient:
         ips = data.get("seedbox_ips", [])
         if not isinstance(ips, list):
             raise FunFileError("FunFile returned an unexpected seedbox list")
-        return [str(ip)[:64] for ip in ips]
+        return clean_list_entries(ips)
 
     async def async_add(self, ips: list[str]) -> dict:
         return await self._request("POST", "/add", {"seedbox_ips": ips})

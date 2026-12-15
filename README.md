@@ -105,7 +105,12 @@ With **Never**, edits you make on the FunFile website are not noticed until your
 ## Notes
 
 - While automatic updates are on, your current public IP is always kept on the
-  list: if you remove it by hand, the next check adds it back.
+  list: if you remove it by hand, the next check adds it back. If FunFile still
+  does not list it after the integration sent it (for example because the list is
+  full), it waits an hour before sending it again; **Update IP now** retries at once.
+- While FunFile cannot be reached or returns errors, the time between checks doubles
+  after each failure, up to an hour, and returns to normal once FunFile answers.
+
 ## Security
 
 - Your secret is never sent: it only signs requests. It is not logged.
@@ -116,6 +121,8 @@ With **Never**, edits you make on the FunFile website are not noticed until your
   Automations and scripts can still use them.
 - The IP entity must be a sensor, which other Home Assistant users cannot change.
 - No more than 20 requests a minute are sent to FunFile, whatever triggers them.
+- Stored IPs are checked again when loaded, and control characters are removed from
+  the list FunFile returns, so neither can forge log lines or entity values.
 - Home Assistant stores the API key and secret in its configuration, as it does for
   every integration, so they are also in your backups. Keep those private.
 

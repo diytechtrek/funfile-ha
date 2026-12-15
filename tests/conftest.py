@@ -30,6 +30,7 @@ class FakeFunFile:
         self.ips = ["94.142.241.7"]
         self.public_ip = "81.2.69.10"
         self.status = 200
+        self.refuse_add = False  # accept "add" but keep the list as it is (e.g. full)
         self.posts = []
         aioclient_mock.get(API, side_effect=self._handle)
         for path in ("add", "remove", "replace"):
@@ -50,7 +51,9 @@ class FakeFunFile:
         if method.upper() == "POST":
             ips = json.loads(data)["seedbox_ips"]
             self.posts.append((path, ips))
-            if path == "add":
+            if path == "add" and self.refuse_add:
+                pass
+            elif path == "add":
                 self.ips += [ip for ip in ips if ip not in self.ips]
             elif path == "remove":
                 self.ips = [ip for ip in self.ips if ip not in ips]
