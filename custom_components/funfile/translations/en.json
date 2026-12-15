@@ -1,0 +1,186 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to FunFile",
+        "description": "Enter the API key and secret from your FunFile account. The secret stays in Home Assistant and is only used to sign requests.",
+        "data": {
+          "api_key": "API key",
+          "secret": "Secret"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-enter your FunFile credentials",
+        "description": "FunFile rejected the stored API key or secret. Enter current ones.",
+        "data": {
+          "api_key": "API key",
+          "secret": "Secret"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "FunFile rejected the API key or secret.",
+      "cannot_connect": "Could not reach FunFile. Try again later.",
+      "unknown": "Unexpected error. See the Home Assistant log."
+    },
+    "abort": {
+      "already_configured": "This FunFile API key is already set up.",
+      "reauth_successful": "Credentials updated."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "FunFile IP updates",
+        "data": {
+          "auto_update": "Update FunFile automatically",
+          "update_mode": "Update mode",
+          "remove_previous": "Remove the previous IP",
+          "keep_ips": "IPs to keep",
+          "ip_source": "Where to get the public IP",
+          "ip_entity": "IP entity",
+          "include_ipv6": "Include IPv6",
+          "check_interval": "Check interval",
+          "list_refresh": "Re-read the FunFile list"
+        },
+        "data_description": {
+          "auto_update": "Off: only check the IP; send it to FunFile when you press the button or run the update action.",
+          "remove_previous": "In add mode, remove the IP this integration added before once your IP changes. IPs you added yourself are never touched.",
+          "keep_ips": "Comma separated. Always kept on FunFile, for example a remote seedbox.",
+          "ip_entity": "Used when the source is an entity: a sensor holding your public IP, such as your router's WAN IP. Only sensors can be chosen, so other Home Assistant users cannot change it.",
+          "include_ipv6": "Also detect and register your public IPv6 address (lookup services only).",
+          "check_interval": "How often to check whether your public IP changed. This asks the IP lookup service (or reads your entity), not FunFile.",
+          "list_refresh": "How often to read your seedbox list from FunFile while your IP stays the same, to notice changes made on the website. Never: FunFile is only contacted when your IP changes, the first time you set up, or when you press the button or run an action."
+        }
+      }
+    },
+    "error": {
+      "invalid_keep_ips": "Enter public IP addresses separated by commas.",
+      "entity_required": "Choose the entity that holds your public IP."
+    }
+  },
+  "selector": {
+    "list_refresh": {
+      "options": {
+        "0": "Never",
+        "1": "Every hour",
+        "6": "Every 6 hours",
+        "12": "Every 12 hours",
+        "24": "Once a day"
+      }
+    },
+    "update_mode": {
+      "options": {
+        "add": "Add the new IP (keep the others)",
+        "replace": "Replace the whole list with the current IP and the IPs to keep"
+      }
+    },
+    "ip_source": {
+      "options": {
+        "auto": "Public IP lookup services",
+        "entity": "A Home Assistant entity"
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "ip_registered": {
+        "name": "Public IP registered"
+      }
+    },
+    "button": {
+      "update_ip": {
+        "name": "Update IP now"
+      },
+      "refresh_list": {
+        "name": "Refresh list"
+      }
+    },
+    "sensor": {
+      "public_ip": {
+        "name": "Public IP"
+      },
+      "seedbox_ips": {
+        "name": "Seedbox IPs"
+      },
+      "last_ip_change": {
+        "name": "Last IP change"
+      }
+    }
+  },
+  "exceptions": {
+    "entry_not_loaded": {
+      "message": "FunFile is not set up or not loaded."
+    },
+    "invalid_ips": {
+      "message": "Not valid public IP addresses: {ips}"
+    },
+    "update_failed": {
+      "message": "FunFile update failed: {error}"
+    }
+  },
+  "services": {
+    "update_ip": {
+      "name": "Update IP",
+      "description": "Detects your public IP now and makes sure it is on your FunFile list, without waiting for the next check.",
+      "fields": {
+        "config_entry_id": {
+          "name": "FunFile account",
+          "description": "Leave empty for all accounts."
+        }
+      }
+    },
+    "refresh_list": {
+      "name": "Refresh list",
+      "description": "Reads your seedbox list from FunFile now, to update the sensors. Changes nothing on FunFile.",
+      "fields": {
+        "config_entry_id": {
+          "name": "FunFile account",
+          "description": "Leave empty for all accounts."
+        }
+      }
+    },
+    "add_ips": {
+      "name": "Add IPs",
+      "description": "Adds IP addresses to your FunFile seedbox list.",
+      "fields": {
+        "ips": {
+          "name": "IPs",
+          "description": "Public IP addresses, separated by commas."
+        },
+        "config_entry_id": {
+          "name": "FunFile account",
+          "description": "Leave empty for all accounts."
+        }
+      }
+    },
+    "remove_ips": {
+      "name": "Remove IPs",
+      "description": "Removes IP addresses from your FunFile seedbox list. Your current public IP is added back at the next check while automatic updates are on.",
+      "fields": {
+        "ips": {
+          "name": "IPs",
+          "description": "Public IP addresses, separated by commas."
+        },
+        "config_entry_id": {
+          "name": "FunFile account",
+          "description": "Leave empty for all accounts."
+        }
+      }
+    },
+    "replace_ips": {
+      "name": "Replace IPs",
+      "description": "Replaces your whole FunFile seedbox list with these IP addresses.",
+      "fields": {
+        "ips": {
+          "name": "IPs",
+          "description": "Public IP addresses, separated by commas."
+        },
+        "config_entry_id": {
+          "name": "FunFile account",
+          "description": "Leave empty for all accounts."
+        }
+      }
+    }
+  }
+}

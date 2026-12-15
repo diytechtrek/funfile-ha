@@ -1,0 +1,48 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "ip_registered": {
+        "default": "mdi:lan-disconnect",
+        "state": {
+          "on": "mdi:lan-connect"
+        }
+      }
+    },
+    "button": {
+      "update_ip": {
+        "default": "mdi:ip-network-outline"
+      },
+      "refresh_list": {
+        "default": "mdi:refresh"
+      }
+    },
+    "sensor": {
+      "public_ip": {
+        "default": "mdi:ip-network"
+      },
+      "seedbox_ips": {
+        "default": "mdi:server-network"
+      },
+      "last_ip_change": {
+        "default": "mdi:clock-check-outline"
+      }
+    }
+  },
+  "services": {
+    "update_ip": {
+      "service": "mdi:ip-network-outline"
+    },
+    "add_ips": {
+      "service": "mdi:plus-network"
+    },
+    "remove_ips": {
+      "service": "mdi:minus-network"
+    },
+    "replace_ips": {
+      "service": "mdi:swap-horizontal"
+    },
+    "refresh_list": {
+      "service": "mdi:refresh"
+    }
+  }
+}

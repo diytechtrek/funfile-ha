@@ -1,0 +1,45 @@
+update_ip:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: funfile
+refresh_list:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: funfile
+add_ips:
+  fields:
+    ips:
+      required: true
+      example: "81.2.69.10, 2a00:1450::1"
+      selector:
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: funfile
+remove_ips:
+  fields:
+    ips:
+      required: true
+      example: "81.2.69.10"
+      selector:
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: funfile
+replace_ips:
+  fields:
+    ips:
+      required: true
+      example: "81.2.69.10, 94.142.241.7"
+      selector:
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: funfile

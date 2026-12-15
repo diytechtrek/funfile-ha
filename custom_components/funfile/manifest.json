@@ -1,0 +1,12 @@
+{
+  "domain": "funfile",
+  "name": "FunFile Seedbox IP",
+  "codeowners": ["@diytechtrek"],
+  "config_flow": true,
+  "documentation": "https://github.com/diytechtrek/funfile-ha",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/diytechtrek/funfile-ha/issues",
+  "requirements": [],
+  "version": "1.0.0"
+}
