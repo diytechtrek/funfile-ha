@@ -1,6 +1,7 @@
 {
   "domain": "funfile",
   "name": "FunFile Seedbox IP",
+  "categories": ["computers_network"],
   "codeowners": ["@diytechtrek"],
   "config_flow": true,
   "documentation": "https://github.com/diytechtrek/funfile-ha",
